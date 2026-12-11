@@ -731,23 +731,27 @@
                     die <strong>Raw-API</strong> (<span class="font-mono">/rawapi</span>, read-only) und die <strong>API v1</strong>
                     (<span class="font-mono">/api/v1/&#123;tenantId&#125;</span>, CRUD). necta stellt dafür <strong>getrennte Schlüssel</strong> aus.</p>
                 <p class="m-0 mt-2"><strong>API-Key (v1)</strong>: dein User-Key aus dem necta-Profil.
-                    <strong>Raw-API-Key</strong>: der Sysadmin-Key aus <span class="font-mono">Systemadmin → API-Schlüssel</span> — leer lassen,
-                    wenn der v1-Key auch die Raw-API abdeckt.</p>
+                    <strong>Raw-API-Key</strong>: der Sysadmin-Key aus <span class="font-mono">Systemadmin → API-Schlüssel</span>.
+                    Jeder Schlüssel gehört in sein eigenes Feld — ein Schlüssel bedient nie beide APIs.
+                    <strong>Einer von beiden genügt</strong>: Wer nur einen Sysadmin-Key hat, trägt ihn unten ein
+                    und lässt das v1-Feld leer. Dann wird auch nur die Raw-API geprüft.</p>
                 <p class="m-0 mt-2"><strong>Host</strong>: nur der Root, z. B. <span class="font-mono">https://api.necta.one</span>, ohne
                     <span class="font-mono">/rawapi</span> oder <span class="font-mono">/api/v1/…</span> (wird automatisch bereinigt).</p>
             </x-nx-callout>
 
             <x-nx-input-text name="nectaBaseUrl" label="Host (Base-URL)" placeholder="https://api.necta.one"
                 wire:model.live="nectaBaseUrl" errorKey="nectaBaseUrl" />
-            <x-nx-input-text name="nectaApiKey" label="API-Key (necta.one API v1)" type="password" placeholder="Dein v1-API-Key…"
+            <x-nx-input-text name="nectaApiKey" label="API-Key (necta.one API v1, User-Key)" type="password" placeholder="Leer lassen, wenn kein v1-Key vorliegt…"
                 wire:model.live="nectaApiKey" errorKey="nectaApiKey" />
-            <x-nx-input-text name="nectaRawApiKey" label="Raw-API-Key (optional, Sysadmin-Key)" type="password" placeholder="Nur bei separatem Raw-API-Key…"
+            <x-nx-input-text name="nectaRawApiKey" label="Raw-API-Key (Sysadmin-Key)" type="password" placeholder="Leer lassen, wenn kein Raw-Key vorliegt…"
                 wire:model.live="nectaRawApiKey" errorKey="nectaRawApiKey" />
             <x-nx-input-text name="nectaTenantId" label="Tenant-ID (optional, nur API v1)" placeholder="z. B. 42"
                 wire:model.live="nectaTenantId" errorKey="nectaTenantId" />
 
             <p class="m-0 text-xs text-[color:var(--nx-faint)]">
-                Die Keys werden verschlüsselt gespeichert und sind nur für dich sichtbar. Der Verbindungstest prüft die Raw-API (mit dem Raw-API-Key, sonst dem v1-Key).
+                Die Keys werden verschlüsselt gespeichert und sind nur für dich sichtbar. Geprüft wird jede API, für die ein Schlüssel hinterlegt ist.
+                „necta.one verbinden" legt eine <strong>zusätzliche</strong> Verbindung an — für einen weiteren Mandanten.
+                Zum Ändern einer bestehenden stattdessen „Zugangsdaten aktualisieren" nehmen.
             </p>
         </div>
 

@@ -1560,13 +1560,28 @@ class Index extends Component
             $this->nectaBaseUrl = 'https://api.necta.one';
         }
 
+        // Einer der beiden Schluessel genuegt: necta stellt fuer Raw- und
+        // v1-API getrennte Keys aus, und manche Mandanten bekommen nur einen.
+        // Den v1-Key zur Pflicht zu machen zwang dazu, einen Raw-Key ins
+        // v1-Feld zu schreiben — die Verbindung lief, meldete aber bei jedem
+        // Test einen 401 fuer eine API, die gar nicht genutzt wird.
+        //
+        // Beim Bearbeiten duerfen beide Felder leer bleiben: Die Keys werden
+        // aus Sicherheitsgruenden nicht vorbefuellt, und wer nur den Host oder
+        // die Tenant-ID aendert, soll sie nicht neu eintippen muessen.
+        $keyRule = $this->editingId ? 'nullable' : 'required_without:nectaRawApiKey';
+        $rawKeyRule = $this->editingId ? 'nullable' : 'required_without:nectaApiKey';
+
         $this->validate([
-            'nectaApiKey' => ['required', 'string', 'min:10'],
-            'nectaRawApiKey' => ['nullable', 'string', 'min:10'],
+            'nectaApiKey' => [$keyRule, 'nullable', 'string', 'min:10'],
+            'nectaRawApiKey' => [$rawKeyRule, 'nullable', 'string', 'min:10'],
             'nectaBaseUrl' => ['required', 'string', 'url'],
             'nectaTenantId' => ['nullable', 'string', 'max:64'],
         ], [
-            'nectaApiKey.required' => 'Bitte gib deinen necta.one API-Key (v1) ein.',
+            'nectaApiKey.required_without' => 'Bitte gib mindestens einen Schlüssel ein — '
+                . 'den v1-API-Key oder den Raw-API-Key.',
+            'nectaRawApiKey.required_without' => 'Bitte gib mindestens einen Schlüssel ein — '
+                . 'den v1-API-Key oder den Raw-API-Key.',
             'nectaApiKey.min' => 'Der API-Key muss mindestens 10 Zeichen lang sein.',
             'nectaRawApiKey.min' => 'Der Raw-API-Key muss mindestens 10 Zeichen lang sein.',
             'nectaBaseUrl.required' => 'Bitte gib den Host deiner necta-Instanz ein.',
@@ -1580,7 +1595,7 @@ class Index extends Component
             $service = app(NectaIntegrationService::class);
             $connection = $service->createOrUpdateConnectionForUser(
                 $user,
-                $this->nectaApiKey,
+                $this->nectaApiKey !== '' ? $this->nectaApiKey : null,
                 $this->nectaBaseUrl,
                 $this->nectaTenantId !== '' ? $this->nectaTenantId : null,
                 $this->editingId,

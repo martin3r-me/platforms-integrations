@@ -136,23 +136,42 @@ class NectaIntegrationService
         return ($tenant !== null && trim((string) $tenant) !== '') ? trim((string) $tenant) : null;
     }
 
+    /**
+     * Reicht einer der beiden Schluessel? Ja — die APIs sind unabhaengig.
+     *
+     * Frueher war hier api_key Pflicht. Eine Verbindung, fuer die necta nur
+     * einen Raw-Key ausgestellt hat, galt damit als unbrauchbar, obwohl die
+     * gesamte Raw-API damit laeuft.
+     */
     public function hasValidCredentials(IntegrationConnection $connection): bool
     {
-        return !empty($this->getApiKey($connection)) && !empty($this->getBaseUrl($connection));
+        $hasKey = !empty($this->getApiKey($connection)) || !empty($this->getRawApiKey($connection));
+
+        return $hasKey && !empty($this->getBaseUrl($connection));
     }
 
     /**
      * Schreibt api_key + base_url (+ optional tenant_id) in die Credentials.
+     *
+     * Ein leerer $apiKey loescht den gespeicherten Schluessel NICHT — er laesst
+     * ihn stehen. Zwei Faelle brauchen das: das Bearbeiten einer Verbindung
+     * ohne Neueingabe des Keys, und ein Mandant, fuer den necta nur einen
+     * Raw-Key ausgestellt hat. Der gehoert dann allein in raw_api_key, und das
+     * v1-Feld bleibt leer, statt den Raw-Key aufzunehmen und bei jedem Test
+     * einen 401 zu provozieren.
      */
     public function updateCredentials(
         IntegrationConnection $connection,
-        string $apiKey,
+        ?string $apiKey,
         string $baseUrl,
         ?string $tenantId = null,
         ?string $rawApiKey = null
     ): void {
         $credentials = $connection->credentials ?? [];
-        $credentials['api_key'] = trim($apiKey);
+
+        if ($apiKey !== null && trim($apiKey) !== '') {
+            $credentials['api_key'] = trim($apiKey);
+        }
         $credentials['base_url'] = self::normalizeHost($baseUrl);
         if ($tenantId !== null) {
             $tenantId = trim($tenantId);
@@ -179,7 +198,7 @@ class NectaIntegrationService
      */
     public function createOrUpdateConnectionForUser(
         User $user,
-        string $apiKey,
+        ?string $apiKey,
         string $baseUrl,
         ?string $tenantId = null,
         ?int $connectionId = null,
@@ -216,32 +235,29 @@ class NectaIntegrationService
             $connection->auth_scheme = 'api_key';
             $connection->status = 'active';
         } else {
-            $existing = IntegrationConnection::withTrashed()
+            // OHNE connectionId wird eine NEUE Verbindung angelegt.
+            //
+            // Vorher wurde hier die erste vorhandene necta-Connection des Users
+            // gesucht und weiterverwendet. Das stammt aus der Zeit, als es je
+            // Integration nur eine Verbindung gab — mit mehreren Mandanten hat
+            // es die Zugangsdaten des ersten Mandanten still durch die des
+            // zweiten ersetzt. Zum Aendern gibt es "Zugangsdaten aktualisieren",
+            // das die connectionId mitgibt; der Knopf "verbinden" meint eine
+            // zusaetzliche Verbindung.
+            $isFirst = !IntegrationConnection::query()
                 ->where('integration_id', $integration->id)
                 ->where('owner_user_id', $user->id)
-                ->first();
+                ->exists();
 
-            if ($existing) {
-                if ($existing->trashed()) {
-                    $existing->restore();
-                }
-                $connection = $existing;
-            } else {
-                $isFirst = !IntegrationConnection::query()
-                    ->where('integration_id', $integration->id)
-                    ->where('owner_user_id', $user->id)
-                    ->exists();
-
-                $connection = new IntegrationConnection([
-                    'integration_id' => $integration->id,
-                    'owner_user_id' => $user->id,
-                    'name' => IntegrationConnection::generateName($integration->id, $user->id, $integration->name),
-                    'is_default' => $isFirst,
-                    'auth_scheme' => 'api_key',
-                    'status' => 'active',
-                ]);
-                $connection->save();
-            }
+            $connection = new IntegrationConnection([
+                'integration_id' => $integration->id,
+                'owner_user_id' => $user->id,
+                'name' => IntegrationConnection::generateName($integration->id, $user->id, $integration->name),
+                'is_default' => $isFirst,
+                'auth_scheme' => 'api_key',
+                'status' => 'active',
+            ]);
+            $connection->save();
         }
 
         $this->updateCredentials($connection, $apiKey, $baseUrl, $tenantId, $rawApiKey);
@@ -329,6 +345,22 @@ class NectaIntegrationService
             static fn (array $c) => $c['label'] . ': ' . ($c['ok'] ? 'OK' : $c['error']),
             $checks
         ));
+
+        // Der haeufigste Fall, und aus der Meldung allein nicht zu erraten:
+        // Es ist nur EIN Schluessel hinterlegt, er steht im v1-Feld, und die
+        // Raw-API hat ihn ersatzweise mitbenutzt. Dass Raw gruen ist, heisst
+        // dann nicht, dass der Schluessel im richtigen Feld steht — es heisst,
+        // dass es ein Raw-Key ist.
+        $rawUsedFallback = empty(($connection->credentials ?? [])['raw_api_key']) && $v1Key;
+        $v1Failed = array_filter($checks, static fn (array $c) => $c['label'] === 'API v1' && !$c['ok'] && $c['status'] === 401);
+        $rawOk = array_filter($checks, static fn (array $c) => $c['label'] === 'Raw-API' && $c['ok']);
+
+        if ($rawUsedFallback && $v1Failed !== [] && $rawOk !== []) {
+            $summary .= ' — Offenbar ist nur ein Sysadmin-Key hinterlegt: Die Raw-API hat den Schlüssel '
+                . 'aus dem v1-Feld ersatzweise mitbenutzt und akzeptiert, die v1-API lehnt ihn ab. '
+                . 'Trag ihn ins Feld "Raw-API-Key" ein und lass das v1-Feld leer; für die v1-API '
+                . 'braucht es einen eigenen User-Key aus dem necta-Profil.';
+        }
 
         if (!$success) {
             Log::warning('necta.one testConnection failed', [
