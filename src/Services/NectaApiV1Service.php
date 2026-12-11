@@ -174,7 +174,7 @@ class NectaApiV1Service
 
         $apiKey = $this->integrationService->getApiKey($connection);
         if (!$apiKey) {
-            throw NectaApiException::unauthorized();
+            throw $this->missingV1Key($connection);
         }
 
         try {
@@ -205,6 +205,31 @@ class NectaApiV1Service
     }
 
     /**
+     * Fehler fuer eine Verbindung ohne v1-Schluessel.
+     *
+     * Seit eine Verbindung auch mit nur einem der beiden Schluessel angelegt
+     * werden kann, ist "Kein gueltiger API-Key vorhanden" irrefuehrend: Der
+     * Schluessel der Verbindung ist in Ordnung, er gilt nur fuer die Raw-API.
+     * Wer das nicht weiss, sucht den Fehler bei der Verbindung statt bei dem,
+     * was necta ausgestellt hat.
+     */
+    protected function missingV1Key(IntegrationConnection $connection): NectaApiException
+    {
+        if ($this->integrationService->getRawApiKey($connection)) {
+            return NectaApiException::unauthorized(
+                'Diese necta-Verbindung hat nur einen Raw-API-Key — die Raw-API funktioniert damit, '
+                    . 'die v1-API nicht. necta stellt dafür einen eigenen User-Key aus '
+                    . '(necta-Profil → API-Schlüssel). Ihn unter /integrations im Feld '
+                    . '"API-Key (necta.one API v1)" nachtragen.'
+            );
+        }
+
+        return NectaApiException::unauthorized(
+            'Für diese necta-Verbindung ist kein API-Key hinterlegt.'
+        );
+    }
+
+    /**
      * @throws NectaApiException
      */
     protected function request(User $user, string $method, string $path, array $query = [], array $data = []): array
@@ -213,7 +238,7 @@ class NectaApiV1Service
 
         $apiKey = $this->integrationService->getApiKey($connection);
         if (!$apiKey) {
-            throw NectaApiException::unauthorized();
+            throw $this->missingV1Key($connection);
         }
 
         $url = $this->tenantBase($connection) . '/' . ltrim($path, '/');
