@@ -147,6 +147,12 @@ class Index extends Component
     public string $cisboxBaseUrl = '';
 
     // Share Modal
+    public bool $renameModalShow = false;
+
+    public ?int $renameConnectionId = null;
+
+    public string $renameValue = '';
+
     public bool $shareModalShow = false;
     public ?int $shareConnectionId = null;
     public ?string $shareConnectionName = null;
@@ -2379,6 +2385,62 @@ class Index extends Component
         $connection->name = $name;
         $connection->save();
         session()->flash('status', 'Connection umbenannt.');
+    }
+
+    /**
+     * Dialog zum Umbenennen.
+     *
+     * Bei mehreren Verbindungen derselben Integration ist der Name das Einzige,
+     * was sie in Uebersicht und Freigaben unterscheidet — "necta.one" und
+     * "necta.one (2)" sagt niemandem, welcher Mandant gemeint ist.
+     */
+    public function openRenameModal(int $connectionId): void
+    {
+        $connection = IntegrationConnection::query()->with('integration')->findOrFail($connectionId);
+        $this->assertCanManage($connection);
+
+        $this->resetValidation();
+        $this->renameConnectionId = $connection->id;
+        $this->renameValue = (string) ($connection->name ?? $connection->integration?->name ?? '');
+        $this->renameModalShow = true;
+    }
+
+    public function saveRename(): void
+    {
+        // Vor der Pruefung trimmen: "required" laesst reine Leerzeichen durch,
+        // renameConnection() wuerde sie dann als leeren Namen zurueckweisen —
+        // mit einer Fehlermeldung an einem Feld, das dieser Dialog nicht zeigt.
+        $this->renameValue = trim($this->renameValue);
+
+        $this->validate(
+            ['renameValue' => ['required', 'string', 'max:120']],
+            [
+                'renameValue.required' => 'Bitte gib einen Namen ein.',
+                'renameValue.max' => 'Der Name darf höchstens 120 Zeichen lang sein.',
+            ]
+        );
+
+        if ($this->renameConnectionId === null) {
+            $this->closeRenameModal();
+
+            return;
+        }
+
+        $this->renameConnection($this->renameConnectionId, $this->renameValue);
+
+        if ($this->getErrorBag()->isNotEmpty()) {
+            return;
+        }
+
+        $this->closeRenameModal();
+    }
+
+    public function closeRenameModal(): void
+    {
+        $this->renameModalShow = false;
+        $this->renameConnectionId = null;
+        $this->renameValue = '';
+        $this->resetValidation();
     }
 
     public function openLexwareModalForEdit(int $connectionId): void

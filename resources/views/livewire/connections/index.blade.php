@@ -125,7 +125,16 @@
             // Auch im Fehlerzustand testbar: ein erfolgreicher Test setzt die Verbindung
             // wieder auf aktiv — die Zugangsdaten sind meist unverändert gültig.
             'test' => 'testNectaConnection', 'testStatuses' => ['active', 'error'],
-            'meta' => fn ($c) => ($c->credentials['base_url'] ?? null) ? [$c->credentials['base_url'], 'mono'] : null,
+            // Host UND Tenant-ID: Bei mehreren Mandanten auf derselben Instanz ist
+            // der Host bei allen gleich, die Tenant-ID unterscheidet sie.
+            'meta' => function ($c) {
+                $parts = array_filter([
+                    $c->credentials['base_url'] ?? null,
+                    ($c->credentials['tenant_id'] ?? null) ? 'Mandant ' . $c->credentials['tenant_id'] : null,
+                ]);
+
+                return $parts !== [] ? [implode(' · ', $parts), 'mono'] : null;
+            },
         ],
         [
             'key' => 'dedefleet', 'group' => 'erp', 'label' => 'DedeFleet', 'icon' => 'heroicon-o-truck',
@@ -422,15 +431,18 @@
                                             <div class="flex shrink-0 items-center gap-1">
                                                 {{-- Sichtbar: die häufigste Aktion (Sync, sonst Test) --}}
                                                 @if (! empty($sync))
-                                                    <x-nx-button size="sm" wire:click="{{ $sync[0][0] }}({{ $c->id }})" :disabled="$isSyncing" wire:loading.attr="disabled" wire:target="{{ $sync[0][0] }}">
-                                                        <span wire:loading.remove wire:target="{{ $sync[0][0] }}">@svg('heroicon-o-arrow-path', 'w-4 h-4')</span>
-                                                        <span wire:loading wire:target="{{ $sync[0][0] }}">@svg('heroicon-o-arrow-path', 'w-4 h-4 animate-spin')</span>
+                                                    {{-- wire:target MIT der Verbindungs-ID: Ohne sie trifft der Ladezustand
+                                                         jeden Aufruf derselben Methode, und bei mehreren Verbindungen
+                                                         drehen sich alle Knoepfe gleichzeitig. --}}
+                                                    <x-nx-button size="sm" wire:click="{{ $sync[0][0] }}({{ $c->id }})" :disabled="$isSyncing" wire:loading.attr="disabled" wire:target="{{ $sync[0][0] }}({{ $c->id }})">
+                                                        <span wire:loading.remove wire:target="{{ $sync[0][0] }}({{ $c->id }})">@svg('heroicon-o-arrow-path', 'w-4 h-4')</span>
+                                                        <span wire:loading wire:target="{{ $sync[0][0] }}({{ $c->id }})">@svg('heroicon-o-arrow-path', 'w-4 h-4 animate-spin')</span>
                                                         <span class="hidden sm:inline">Synchronisieren</span>
                                                     </x-nx-button>
                                                 @elseif ($canTest)
-                                                    <x-nx-button size="sm" wire:click="{{ $p['test'] }}({{ $c->id }})" wire:loading.attr="disabled" wire:target="{{ $p['test'] }}">
-                                                        <span wire:loading.remove wire:target="{{ $p['test'] }}">@svg('heroicon-o-signal', 'w-4 h-4')</span>
-                                                        <span wire:loading wire:target="{{ $p['test'] }}">@svg('heroicon-o-arrow-path', 'w-4 h-4 animate-spin')</span>
+                                                    <x-nx-button size="sm" wire:click="{{ $p['test'] }}({{ $c->id }})" wire:loading.attr="disabled" wire:target="{{ $p['test'] }}({{ $c->id }})">
+                                                        <span wire:loading.remove wire:target="{{ $p['test'] }}({{ $c->id }})">@svg('heroicon-o-signal', 'w-4 h-4')</span>
+                                                        <span wire:loading wire:target="{{ $p['test'] }}({{ $c->id }})">@svg('heroicon-o-arrow-path', 'w-4 h-4 animate-spin')</span>
                                                         <span class="hidden sm:inline">Testen</span>
                                                     </x-nx-button>
                                                 @endif
@@ -464,6 +476,10 @@
                                                             {{ $renew['label'] }}
                                                         </x-nx-dropdown-item>
                                                     @endif
+                                                    <x-nx-dropdown-item wire:click="openRenameModal({{ $c->id }})">
+                                                        @svg('heroicon-o-pencil-square', 'w-4 h-4')
+                                                        Umbenennen
+                                                    </x-nx-dropdown-item>
                                                     <x-nx-dropdown-item wire:click="openShareModal({{ $c->id }})">
                                                         @svg('heroicon-o-user-group', 'w-4 h-4')
                                                         Freigaben
@@ -1128,6 +1144,28 @@
     </x-nx-modal>
 
     {{-- Freigaben --}}
+    {{-- Umbenennen --}}
+    <x-nx-modal wire:model="renameModalShow">
+        <x-slot name="header">Verbindung umbenennen</x-slot>
+
+        <div class="space-y-3">
+            <p class="m-0 text-sm text-[color:var(--nx-muted)]">
+                Der Name steht in der Übersicht und in den Freigaben. Bei mehreren Verbindungen
+                derselben Integration ist er das Einzige, was sie unterscheidet — etwa der Mandant
+                oder der Betrieb, für den sie gilt.
+            </p>
+            <x-nx-input-text name="renameValue" label="Name" placeholder="z. B. necta.one Mandant 1581"
+                wire:model.live="renameValue" errorKey="renameValue" wire:keydown.enter="saveRename" />
+        </div>
+
+        <x-slot name="footer">
+            <div class="flex justify-end gap-2">
+                <x-nx-button variant="ghost" wire:click="closeRenameModal">Abbrechen</x-nx-button>
+                <x-nx-button variant="primary" wire:click="saveRename">Speichern</x-nx-button>
+            </div>
+        </x-slot>
+    </x-nx-modal>
+
     <x-nx-modal wire:model="shareModalShow" size="lg">
         <x-slot name="header">Freigaben: {{ $shareConnectionName }}</x-slot>
 
