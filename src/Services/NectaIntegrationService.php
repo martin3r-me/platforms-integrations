@@ -454,12 +454,15 @@ class NectaIntegrationService
                     : ' Hinweis: Prüfe den v1-API-Key (api_key).',
                 $status === 403 && $label === 'Raw-API' => ' Hinweis: Der Schlüssel besitzt keine RAW-API-Berechtigung.',
                 // Der haeufigste v1-Fall und der einzige, bei dem am Schluessel
-                // selbst nichts falsch ist: Er wird angenommen (sonst 401), der
-                // necta-Benutzer dahinter darf die Ressource nur nicht lesen.
+                // selbst nichts falsch ist: Er wird angenommen (sonst 401), dem
+                // necta-Benutzer dahinter fehlt ein Recht. WELCHES, steht in
+                // nectas detail-Feld und damit schon in der Meldung — der
+                // Hinweis sagt deshalb nur noch, wo es freigeschaltet wird,
+                // statt ein Recht zu raten.
                 $status === 403 && $title === 'ApiKey.PermissionMissing' => ' Hinweis: Der Schlüssel ist gültig — '
-                    . 'necta nimmt ihn an. Der necta-Benutzer, für den er ausgestellt wurde, hat nur keine '
-                    . 'Leserechte auf diesen Daten. Das muss in necta am Benutzer freigegeben werden, '
-                    . 'nicht hier an der Verbindung.',
+                    . 'necta nimmt ihn an. Dem necta-Benutzer, für den er ausgestellt wurde, fehlt das oben '
+                    . 'genannte Recht. Das wird in necta an diesem Benutzer freigegeben, nicht hier an der '
+                    . 'Verbindung.',
                 $status === 403 && $title === 'ApiKey.NotAllowed' => ' Hinweis: Dieser Endpunkt ist für '
                     . 'API-Keys gesperrt und nur mit einer necta-Session erreichbar.',
                 $status === 403 => ' Hinweis: Der Schlüssel besitzt keine Berechtigung für die v1-API. '
