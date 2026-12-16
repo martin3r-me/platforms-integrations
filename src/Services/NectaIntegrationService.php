@@ -278,11 +278,16 @@ class NectaIntegrationService
      * Testet die necta.one-Verbindung gegen BEIDE APIs, weil sie getrennte
      * Schluessel nutzen und unabhaengig voneinander kaputt sein koennen:
      *
-     *   Raw-API → GET /rawapi/products?pageNumber=1&pageSize=1  (raw_api_key)
-     *   API v1  → GET /api/v1/user/profile                      (api_key)
+     *   Raw-API → GET /rawapi/products?pageNumber=1&pageSize=1        (raw_api_key)
+     *   API v1  → GET /api/v1/{tenantId}/suppliers?page=1&pageSize=1  (api_key)
      *
-     * Der v1-Endpunkt kommt ohne tenantId aus und prueft damit den Schluessel
-     * auch bei Connections ohne hinterlegte tenant_id.
+     * Der v1-Check lief frueher gegen /api/v1/user/profile, weil der ohne
+     * tenantId auskommt. Dieser Endpunkt ist fuer API-Keys aber grundsaetzlich
+     * gesperrt (necta: 403 ApiKey.NotAllowed, "Dieser Endpunkt ist mit einem
+     * API-Key nicht erreichbar") — er gehoert zur Session-/Token-Anmeldung.
+     * Der Test stand damit auch bei einwandfreien Schluesseln auf Rot. Geprueft
+     * wird deshalb ein echter Mandanten-Endpunkt, also genau das, was die
+     * v1-Tools spaeter auch aufrufen.
      *
      * Wurde frueher nur die Raw-API geprueft, meldete der Test "erfolgreich",
      * waehrend saemtliche v1-Tools an einem ungueltigen api_key scheiterten.
@@ -314,7 +319,24 @@ class NectaIntegrationService
             );
         }
         if ($v1Key) {
-            $checks[] = $this->probeEndpoint('API v1', $baseUrl . '/api/v1/user/profile', $v1Key, []);
+            $tenantId = $this->getTenantId($connection);
+            if (!$tenantId) {
+                $checks[] = [
+                    'label' => 'API v1',
+                    'ok' => false,
+                    'status' => null,
+                    'error' => 'Keine Mandanten-ID hinterlegt — jeder v1-Endpunkt liegt unter '
+                        . '/api/v1/{tenantId}/…, ohne sie ist keiner erreichbar.',
+                    'credentialProblem' => true,
+                ];
+            } else {
+                $checks[] = $this->probeEndpoint(
+                    'API v1',
+                    $baseUrl . '/api/v1/' . rawurlencode($tenantId) . '/suppliers',
+                    $v1Key,
+                    ['page' => 1, 'pageSize' => 1]
+                );
+            }
         }
 
         $failed = array_values(array_filter($checks, static fn (array $c) => !$c['ok']));
@@ -407,7 +429,16 @@ class NectaIntegrationService
 
             $status = $response->status();
             $body = $response->json();
-            $error = is_array($body) ? ($body['message'] ?? $body['error'] ?? null) : null;
+            // necta antwortet als RFC-7807-Problem: title ist der Fehlercode
+            // (z.B. "ApiKey.PermissionMissing"), detail der Klartext. Ohne die
+            // beiden landete das rohe JSON samt traceId in der Oberflaeche.
+            $title = is_array($body) ? ($body['title'] ?? null) : null;
+            $error = is_array($body)
+                ? ($body['message'] ?? $body['error'] ?? $body['detail'] ?? $title ?? null)
+                : null;
+            if (is_string($error) && is_string($title) && $title !== '' && !str_contains($error, $title)) {
+                $error = $title . ' — ' . $error;
+            }
 
             if (!$error) {
                 $raw = trim((string) $response->body());
@@ -422,7 +453,18 @@ class NectaIntegrationService
                     ? ' Hinweis: Prüfe den Raw-API-Key (raw_api_key).'
                     : ' Hinweis: Prüfe den v1-API-Key (api_key).',
                 $status === 403 && $label === 'Raw-API' => ' Hinweis: Der Schlüssel besitzt keine RAW-API-Berechtigung.',
-                $status === 403 => ' Hinweis: Der Schlüssel besitzt keine Berechtigung für die v1-API.',
+                // Der haeufigste v1-Fall und der einzige, bei dem am Schluessel
+                // selbst nichts falsch ist: Er wird angenommen (sonst 401), der
+                // necta-Benutzer dahinter darf die Ressource nur nicht lesen.
+                $status === 403 && $title === 'ApiKey.PermissionMissing' => ' Hinweis: Der Schlüssel ist gültig — '
+                    . 'necta nimmt ihn an. Der necta-Benutzer, für den er ausgestellt wurde, hat nur keine '
+                    . 'Leserechte auf diesen Daten. Das muss in necta am Benutzer freigegeben werden, '
+                    . 'nicht hier an der Verbindung.',
+                $status === 403 && $title === 'ApiKey.NotAllowed' => ' Hinweis: Dieser Endpunkt ist für '
+                    . 'API-Keys gesperrt und nur mit einer necta-Session erreichbar.',
+                $status === 403 => ' Hinweis: Der Schlüssel besitzt keine Berechtigung für die v1-API. '
+                    . 'Ein necta-Key gilt immer nur für einen Mandanten — prüfe, ob er zur hinterlegten '
+                    . 'Mandanten-ID gehört.',
                 $status === 404 => ' Hinweis: Prüfe die base_url — sie muss der Instanz-Root ohne /rawapi sein.',
                 default => '',
             };
